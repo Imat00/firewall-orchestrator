@@ -1,6 +1,13 @@
 # Firewall Orchestrator Revision History
 
 
+## 10.3.4 - Unreleased
+- compliance: the fixed criterion ForbiddenService also finds forbidden services in requested rules of the workflow policy check and in flow requests
+  - port/protocol entries are compared by protocol number. The criterion editor offers the protocols of `stm_ip_proto` (TCP, UDP and SCTP first) instead of a free-text protocol, stores the number (`22/6`, `20-23/6`) and shows the name (`22/TCP`)
+  - protocols without ports (all but TCP, UDP and SCTP) are forbidden as a whole (`*/47`); a port for such a protocol (`22/ICMP`) is invalid. A service without destination port stands for all ports of its protocol
+  - invalid entries (`22/SSH`, invalid port, port for a protocol without ports) make the rule not assessable for the criterion instead of being ignored silently; the editor marks them and saves the criterion only once they are removed, and the UID mode refuses entries in port/protocol form
+  - upgrade: protocol names in existing port/protocol entries are converted to numbers (`443/TCP` -> `443/6`); invalid entries stay unchanged
+
 ## 10.3.3 - Unreleased
 - workflow planning list view, remaining items (#5884)
   - ticket prefix: new setting `reqTicketPrefix` (Settings > Customizing, default `FWOT`, up to 16 letters, digits, `-` or `_`; empty shows plain numbers). Ticket ids are shown with the prefix in the UI, in workflow emails (`@@TICKET_ID@@`) and in texts handed to the firewall or to external ticket systems; the id filters of the workflow monitor and of the ticket tables (tickets, reports, external requests, modelling requests, requested interfaces) and the ticket routes (`/request/tickets/FWOT123`) accept the id with and without prefix; a prefix of digits only is refused, as plain ids could not be told from prefixed ones. The stored id stays numeric, CSV exports stay numeric

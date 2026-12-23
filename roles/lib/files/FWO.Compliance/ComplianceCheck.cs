@@ -103,6 +103,14 @@ namespace FWO.Compliance
         /// </summary>
         private readonly ConcurrentDictionary<(int RuleId, int CriterionId), byte> _criteriaNotEvaluated = new();
         /// <summary>
+        /// Criteria of the current check whose invalid content has already been logged.
+        /// </summary>
+        private readonly ConcurrentDictionary<int, byte> _criteriaWithLoggedInvalidContent = new();
+        /// <summary>
+        /// IP protocols for resolving protocol names and numbers, loaded once on first use by a forbidden service criterion.
+        /// </summary>
+        private readonly Lazy<Task<IpProtocolCatalog>> _ipProtocolCatalog;
+        /// <summary>
         /// Text key for a criterion whose evaluation failed.
         /// </summary>
         private const string kCriterionCheckFailedText = "assess_criterion_failed";
@@ -162,6 +170,7 @@ namespace FWO.Compliance
             }
 
             _parallelProcessor = new(apiConnection, Logger);
+            _ipProtocolCatalog = new(LoadIpProtocolCatalogAsync, LazyThreadSafetyMode.ExecutionAndPublication);
 
             if (_userConfig.GlobalConfig == null)
             {
@@ -625,6 +634,7 @@ namespace FWO.Compliance
                 CurrentViolationsInCheck.Clear();
                 _currentViolations.Clear();
                 _criteriaNotEvaluated.Clear();
+                _criteriaWithLoggedInvalidContent.Clear();
                 _networkZonesByCriterion.Clear();
 
                 // Load data for evaluation.
@@ -680,7 +690,18 @@ namespace FWO.Compliance
             CurrentViolationsInCheck.Clear();
             _currentViolations.Clear();
             _criteriaNotEvaluated.Clear();
+            _criteriaWithLoggedInvalidContent.Clear();
             _networkZonesByCriterion.Clear();
+        }
+
+        /// <summary>
+        /// Loads the IP protocols used to resolve protocol names and numbers of forbidden service criteria and services.
+        /// </summary>
+        /// <returns>The protocol catalog; empty if no protocols are returned.</returns>
+        private async Task<IpProtocolCatalog> LoadIpProtocolCatalogAsync()
+        {
+            List<IpProtocol>? protocols = await _apiConnection.SendQueryAsync<List<IpProtocol>>(StmQueries.getIpProtocols);
+            return new IpProtocolCatalog(protocols);
         }
 
         /// <summary>
