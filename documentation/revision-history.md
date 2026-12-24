@@ -7,6 +7,11 @@
   - protocols without ports (all but TCP, UDP and SCTP) are forbidden as a whole (`*/47`); a port for such a protocol (`22/ICMP`) is invalid. A service without destination port stands for all ports of its protocol
   - invalid entries (`22/SSH`, invalid port, port for a protocol without ports) make the rule not assessable for the criterion instead of being ignored silently; the editor marks them and saves the criterion only once they are removed, and the UID mode refuses entries in port/protocol form
   - upgrade: protocol names in existing port/protocol entries are converted to numbers (`443/TCP` -> `443/6`); invalid entries stay unchanged
+- compliance: maintaining fixed criteria and policies
+  - editing a criterion stores the new version, moves all policy links to it and removes the old version in one transaction; before, only enabled policies were moved and a failure could leave a half-done edit
+  - deleting a criterion also removes it from its policies; the confirmation names these policies. Deleted criteria are no longer checked, also when they are still linked from before
+  - a criterion can be added to a policy only once (`compliance.policy_criterion` gets a unique index on active links); the check evaluates a criterion linked twice only once, and violations stored twice are removed down to one on the next check
+  - upgrade: links to deleted criteria and duplicate links are marked as removed
 
 ## 10.3.3 - Unreleased
 - workflow planning list view, remaining items (#5884)

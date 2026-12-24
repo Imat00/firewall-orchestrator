@@ -390,20 +390,14 @@
 
     private async Task PersistCriterionAsync(int oldCritId)
     {
-        if (!AddMode)
-        {
-            await RemoveCriterion(SelectedCriterion);
-        }
-
-        await AddCriterion();
-
         if (AddMode)
         {
+            await AddCriterion();
             CriteriaList.Add(SelectedCriterion);
             return;
         }
 
-        await UpdateUsingPolicies(oldCritId);
+        await ReplaceCriterion(oldCritId);
     }
 
     private async Task AddCriterion()
@@ -416,29 +410,30 @@
         }
     }
 
-    private async Task UpdateUsingPolicies(int oldCritId)
+    /// <summary>
+    /// Stores the edited criterion as a new version in one transaction: the new version is linked to every policy that
+    /// uses the old one, and the old version and its policy links are marked as removed.
+    /// </summary>
+    /// <param name="oldCritId">Id of the version that is replaced.</param>
+    private async Task ReplaceCriterion(int oldCritId)
     {
-        List<LinkedPolicy> linkedPolicies = await apiConnection.SendQueryAsync<List<LinkedPolicy>>(ComplianceQueries.getPolicyIdsForCrit, new{ critId = oldCritId });
-        if(linkedPolicies.Count > 0)
+        List<LinkedPolicy> linkedPolicies = await apiConnection.SendQueryAsync<List<LinkedPolicy>>(ComplianceQueries.getPolicyIdsForCrit, new { critId = oldCritId }) ?? [];
+        List<int> linkedPolicyIds = [.. linkedPolicies.Select(linkedPolicy => linkedPolicy.PolicyId).Distinct()];
+        var variables = new
         {
-            List<CompliancePolicy> activePolicies = await apiConnection.SendQueryAsync<List<CompliancePolicy>>(ComplianceQueries.getPolicies);
-    
-            foreach(var linkedPolicy in linkedPolicies.Where(p => activePolicies.FirstOrDefault(x => x.Id == p.PolicyId) != null))
-            {
-                await apiConnection.SendQueryAsync<ReturnId>(ComplianceQueries.removeCritFromPolicy,
-                    new{ policyId = linkedPolicy.PolicyId, criterionId = oldCritId, removed = DateTime.UtcNow});
-                await apiConnection.SendQueryAsync<ReturnId>(ComplianceQueries.addCritToPolicy,
-                    new{ policyId = linkedPolicy.PolicyId, criterionId = SelectedCriterion.Id });
-            }
-        }
-    }
+            oldId = oldCritId,
+            removed = DateTime.UtcNow,
+            name = SelectedCriterion.Name,
+            criterionType = SelectedCriterion.CriterionType,
+            content = SelectedCriterion.Content,
+            comment = SelectedCriterion.Comment,
+            policyLinks = linkedPolicyIds.ConvertAll(policyId => new { policy_id = policyId })
+        };
 
-    private async Task RemoveCriterion(ComplianceCriterion criterion)
-    {
-        if(criterion.Removed == null)
+        ReturnId[]? returnIds = (await apiConnection.SendQueryAsync<ReturnIdWrapper>(ComplianceQueries.replaceCriterion, variables)).ReturnIds;
+        if (returnIds != null && returnIds.Length > 0)
         {
-            await apiConnection.SendQueryAsync<ReturnId>(ComplianceQueries.removeCriterion,
-                new { id = criterion.Id, removed = DateTime.UtcNow });
+            SelectedCriterion.Id = returnIds[0].InsertedId;
         }
     }
 

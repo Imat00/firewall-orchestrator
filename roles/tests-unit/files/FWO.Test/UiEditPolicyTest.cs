@@ -175,6 +175,54 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task SelectableCriteria_CriterionOfPolicyLoadedSeparately_IsExcludedById()
+        {
+            EditPolicyTestApiConn api = new()
+            {
+                Criteria = [new ComplianceCriterion { Id = 1, Name = "Crit1" }, new ComplianceCriterion { Id = 2, Name = "Crit2" }]
+            };
+            await using BunitContext context = CreateEditorContext(api);
+            CompliancePolicy policy = new()
+            {
+                Id = 3,
+                Name = "Policy",
+                Criteria = [new ComplianceCriterionWrapper { Content = new ComplianceCriterion { Id = 1, Name = "Crit1" } }]
+            };
+            EditPolicy editor = RenderEditor(context, policy, addMode: false).Instance;
+
+            List<ComplianceCriterion> selectable = (List<ComplianceCriterion>)GetPrivateMethod("SelectableCriteria").Invoke(editor, null)!;
+
+            List<int> expectedIds = [2];
+            Assert.That(selectable.Select(criterion => criterion.Id), Is.EqualTo(expectedIds));
+        }
+
+        [Test]
+        public async Task AddCrit_CriterionAlreadyInPolicy_IsNotAddedAgain()
+        {
+            EditPolicyTestApiConn api = new() { Criteria = [new ComplianceCriterion { Id = 1, Name = "Crit1" }] };
+            await using BunitContext context = CreateEditorContext(api);
+            CompliancePolicy policy = new()
+            {
+                Id = 3,
+                Name = "Policy",
+                Criteria = [new ComplianceCriterionWrapper { Content = new ComplianceCriterion { Id = 1, Name = "Crit1" } }]
+            };
+            IRenderedComponent<EditPolicy> rendered = RenderEditor(context, policy, addMode: false);
+            EditPolicy editor = rendered.Instance;
+
+            SetPrivateField(editor, "SelectedCrit", new ComplianceCriterion { Id = 1, Name = "Crit1" });
+            GetPrivateMethod("AddCrit").Invoke(editor, null);
+            await rendered.InvokeAsync(async () => await (Task)GetPrivateMethod("Save").Invoke(editor, null)!);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<List<ComplianceCriterion>>(editor, "CriteriaToAdd"), Is.Empty);
+                Assert.That(api.AddCritToPolicyCalls, Is.Zero);
+                Assert.That(policy.Criteria, Has.Count.EqualTo(1));
+            });
+        }
+
+        [Test]
         public async Task CriteriaLoadFailureLeavesEditorAvailable()
         {
             EditPolicyTestApiConn api = new() { ThrowOnGetCriteria = true };

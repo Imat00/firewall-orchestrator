@@ -720,6 +720,7 @@ namespace FWO.Test
             {"criterion_entry_invalid_port","Invalid port"},
             {"criterion_entry_unknown_protocol","Unknown protocol"},
             {"criterion_entry_port_without_port_protocol","Port not allowed"},
+            {"criterion_delete_unlinks_policies","Removed from policies"},
             {"criterion_no_content_required","No content required"},
             {"port_protocol","Port/Protocol"},
             {"edit_app_server","edit_app_server"},

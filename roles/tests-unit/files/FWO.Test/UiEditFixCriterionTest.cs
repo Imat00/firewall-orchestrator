@@ -257,7 +257,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(apiConn.AddCriterionCalls, Is.EqualTo(0));
-                Assert.That(apiConn.RemoveCriterionCalls, Is.EqualTo(0));
+                Assert.That(apiConn.ReplaceCriterionCalls, Is.EqualTo(0));
                 Assert.That(messages.Select(message => message.Message), Is.EqualTo(expectedMessages));
             });
         }
@@ -452,7 +452,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task Save_EditMode_ReLinksPoliciesToReplacementCriterion()
+        public async Task Save_EditMode_ReplacesCriterionAndMovesAllPolicyLinksInOneMutation()
         {
             await using BunitContext context = CreateContext(out EditFixCriterionTestApiConn apiConn);
 
@@ -461,7 +461,8 @@ namespace FWO.Test
                 Id = 8,
                 Name = "Existing CIDR criterion",
                 CriterionType = nameof(CriterionType.MinimumCIDRLength),
-                Content = "24"
+                Content = "24",
+                Comment = "keep me"
             };
             List<ComplianceCriterion> criteria = [criterion];
 
@@ -471,12 +472,19 @@ namespace FWO.Test
             Task saveTask = (Task)GetPrivateMethod("Save").Invoke(editFixCriterion, null)!;
             await saveTask;
 
-            Assert.That(apiConn.RemoveCriterionCalls, Is.EqualTo(1));
-            Assert.That(apiConn.AddCriterionCalls, Is.EqualTo(1));
-            Assert.That(apiConn.RemoveCritFromPolicyCalls, Is.EqualTo(1));
-            Assert.That(apiConn.AddCritToPolicyCalls, Is.EqualTo(1));
-            Assert.That(criterion.Id, Is.EqualTo(99));
-            Assert.That(criterion.Content, Is.EqualTo("26"));
+            List<int> expectedPolicyIds = [5, 6];
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.ReplaceCriterionCalls, Is.EqualTo(1));
+                Assert.That(apiConn.AddCriterionCalls + apiConn.RemoveCriterionCalls, Is.Zero);
+                Assert.That(apiConn.RemoveCritFromPolicyCalls + apiConn.AddCritToPolicyCalls, Is.Zero);
+                Assert.That(apiConn.LastReplacedCriterionId, Is.EqualTo(8));
+                Assert.That(apiConn.LastPolicyLinkIds, Is.EqualTo(expectedPolicyIds));
+                Assert.That(apiConn.LastReplacementComment, Is.EqualTo("keep me"));
+                Assert.That(apiConn.LastAddedCriterionContent, Is.EqualTo("26"));
+                Assert.That(criterion.Id, Is.EqualTo(99));
+                Assert.That(criterion.Content, Is.EqualTo("26"));
+            });
         }
 
         private static Type GetPrivateNestedType(string name)
@@ -528,11 +536,26 @@ namespace FWO.Test
         public int RemoveCriterionCalls { get; private set; }
         public int RemoveCritFromPolicyCalls { get; private set; }
         public int AddCritToPolicyCalls { get; private set; }
+        public int ReplaceCriterionCalls { get; private set; }
         public string? LastAddedCriterionContent { get; private set; }
+        public int? LastReplacedCriterionId { get; private set; }
+        public string? LastReplacementComment { get; private set; }
+        public List<int> LastPolicyLinkIds { get; private set; } = [];
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
         {
             Type responseType = typeof(QueryResponseType);
+
+            if (responseType == typeof(ReturnIdWrapper) && query == ComplianceQueries.replaceCriterion)
+            {
+                ReplaceCriterionCalls++;
+                LastAddedCriterionContent = GetVariable(variables, "content")?.ToString();
+                LastReplacedCriterionId = GetVariable(variables, "oldId") as int?;
+                LastReplacementComment = GetVariable(variables, "comment")?.ToString();
+                IEnumerable<object> policyLinks = GetVariable(variables, "policyLinks") as IEnumerable<object> ?? [];
+                LastPolicyLinkIds = [.. policyLinks.Select(link => (int)GetVariable(link, "policy_id")!)];
+                return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper { ReturnIds = [new ReturnId { InsertedId = 99 }] });
+            }
 
             if (responseType == typeof(ReturnIdWrapper) && query == ComplianceQueries.addCriterion)
             {
@@ -561,7 +584,7 @@ namespace FWO.Test
 
             if (responseType == typeof(List<LinkedPolicy>) && query == ComplianceQueries.getPolicyIdsForCrit)
             {
-                return Task.FromResult((QueryResponseType)(object)new List<LinkedPolicy> { new() { PolicyId = 5 } });
+                return Task.FromResult((QueryResponseType)(object)new List<LinkedPolicy> { new() { PolicyId = 5 }, new() { PolicyId = 6 }, new() { PolicyId = 5 } });
             }
 
             if (responseType == typeof(List<CompliancePolicy>) && query == ComplianceQueries.getPolicies)
@@ -584,6 +607,11 @@ namespace FWO.Test
             }
 
             throw new NotImplementedException($"Unhandled query {query} for {responseType.Name}");
+        }
+
+        private static object? GetVariable(object? variables, string name)
+        {
+            return variables?.GetType().GetProperty(name)?.GetValue(variables);
         }
     }
 }

@@ -417,6 +417,7 @@ namespace FWO.Compliance
 
             HashSet<string> currentKeySet = currentViolationsWithKeys.Select(v => v.Key).ToHashSet(StringComparer.Ordinal);
             HashSet<string> dbKeySet = dbViolationsWithKeys.Select(v => v.Key).ToHashSet(StringComparer.Ordinal);
+            HashSet<int> duplicateDbViolationIds = GetDuplicateViolationIds(dbViolationsWithKeys);
 
             ParallelOptions parallelOptions = new()
             {
@@ -436,7 +437,9 @@ namespace FWO.Compliance
                 pair =>
                 {
                     // A criterion that could not be evaluated for a rule proves nothing about its stored violations.
-                    if (!currentKeySet.Contains(pair.Key) && !_criteriaNotEvaluated.ContainsKey((pair.Violation.RuleId, pair.Violation.CriterionId)))
+                    bool isOutdated = !currentKeySet.Contains(pair.Key)
+                        && !_criteriaNotEvaluated.ContainsKey((pair.Violation.RuleId, pair.Violation.CriterionId));
+                    if (isOutdated || duplicateDbViolationIds.Contains(pair.Violation.Id))
                     {
                         _violationsToRemove.Add(pair.Violation);
                     }
@@ -451,7 +454,7 @@ namespace FWO.Compliance
             _violationsToAdd.Clear();
 
             Parallel.ForEach(
-                currentViolationsWithKeys,
+                currentViolationsWithKeys.DistinctBy(pair => pair.Key, StringComparer.Ordinal),
                 parallelOptions,
                 pair =>
                 {
@@ -465,6 +468,22 @@ namespace FWO.Compliance
             Logger.TryWriteInfo("Compliance Check", $"Got {_violationsToAdd.Count} violations to insert.", LocalSettings.ComplianceCheckVerbose);
 
             return Task.CompletedTask;
+        }
+
+        /// <summary>
+        /// Finds stored violations that repeat another stored violation with the same key, e.g. because a criterion was
+        /// linked twice to a policy. The oldest one (lowest id) is kept, the ids of the others are returned for removal.
+        /// </summary>
+        /// <param name="violationsWithKeys">Stored violations with their keys.</param>
+        private static HashSet<int> GetDuplicateViolationIds(List<(ComplianceViolation Violation, string Key)> violationsWithKeys)
+        {
+            IEnumerable<int> duplicateIds = violationsWithKeys
+                .Where(pair => pair.Key.Length > 0)
+                .DistinctBy(pair => pair.Violation.Id)
+                .GroupBy(pair => pair.Key, StringComparer.Ordinal)
+                .SelectMany(group => group.OrderBy(pair => pair.Violation.Id).Skip(1))
+                .Select(pair => pair.Violation.Id);
+            return [.. duplicateIds];
         }
 
         /// <summary>
@@ -705,6 +724,19 @@ namespace FWO.Compliance
         }
 
         /// <summary>
+        /// Returns each criterion of a policy once. A criterion linked twice to the policy would otherwise report each of
+        /// its violations twice. Criteria without id are all kept.
+        /// </summary>
+        /// <param name="policy">Policy whose criteria are checked.</param>
+        private static List<ComplianceCriterion> GetDistinctCriteria(CompliancePolicy policy)
+        {
+            HashSet<int> criterionIds = [];
+            return [.. policy.Criteria
+                .Select(policyCriterion => policyCriterion.Content)
+                .Where(criterion => criterion.Id <= 0 || criterionIds.Add(criterion.Id))];
+        }
+
+        /// <summary>
         /// Builds a unique key identifying a violation over management, rule, policy, criterion, and detail.
         /// </summary>
         private string CreateUniqueViolationKey(ComplianceViolation violation)
@@ -750,7 +782,7 @@ namespace FWO.Compliance
                 return await Task.FromResult(rules);
             }
 
-            List<ComplianceCriterion> criteria = Policy.Criteria.Select(c => c.Content).ToList();
+            List<ComplianceCriterion> criteria = GetDistinctCriteria(Policy);
 
             if (criteria.Count == 0)
             {

@@ -54,3 +54,21 @@ BEGIN
         END IF;
     END LOOP;
 END $$;
+
+-- deleted criteria were left linked to their policies and still checked: links to removed criteria are removed as well
+UPDATE compliance.policy_criterion pc
+SET removed = c.removed
+FROM compliance.criterion c
+WHERE pc.criterion_id = c.id AND c.removed IS NOT NULL AND pc.removed IS NULL;
+
+-- a criterion is linked to a policy at most once at a time: of several active links the oldest is kept
+UPDATE compliance.policy_criterion pc
+SET removed = now()
+FROM (
+    SELECT ctid AS link_row, row_number() OVER (PARTITION BY policy_id, criterion_id ORDER BY created) AS link_number
+    FROM compliance.policy_criterion
+    WHERE removed IS NULL
+) links
+WHERE pc.ctid = links.link_row AND links.link_number > 1;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_policy_criterion_active ON compliance.policy_criterion (policy_id, criterion_id) WHERE removed IS NULL;
