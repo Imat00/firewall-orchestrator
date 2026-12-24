@@ -429,7 +429,7 @@ internal sealed class UiComplianceSettingsCoverageTest
                 {
                     throw new InvalidOperationException("violation deletion failed");
                 }
-                return Task.FromResult(default(QueryResponseType)!);
+                return Task.FromResult((QueryResponseType)(object)new DeleteAllViolationsResult { AffectedRows = 3 });
             }
             throw new NotImplementedException($"Unhandled query {query} for {typeof(QueryResponseType).Name}");
         }

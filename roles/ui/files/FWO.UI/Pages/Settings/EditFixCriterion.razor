@@ -142,6 +142,8 @@
 
 @code
 {
+    private const string kAuditTitle = "Compliance Criteria Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -407,6 +409,7 @@
         if(returnIds != null && returnIds.Length > 0)
         {
             SelectedCriterion.Id = returnIds[0].InsertedId;
+            Log.WriteAudit(kAuditTitle, $"Added compliance criterion: {SelectedCriterion.Name} (id={SelectedCriterion.Id}, type={SelectedCriterion.CriterionType})", userConfig.User.Name, userConfig.User.Dn);
         }
     }
 
@@ -434,6 +437,7 @@
         if (returnIds != null && returnIds.Length > 0)
         {
             SelectedCriterion.Id = returnIds[0].InsertedId;
+            Log.WriteAudit(kAuditTitle, $"Replaced compliance criterion: {SelectedCriterion.Name} (id={oldCritId} by id={SelectedCriterion.Id}, type={SelectedCriterion.CriterionType}) in policy ids: {string.Join(", ", linkedPolicyIds)}", userConfig.User.Name, userConfig.User.Dn);
         }
     }
 
