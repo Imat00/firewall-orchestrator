@@ -129,7 +129,13 @@
         <div class="btn-group">
             <ExecutionModeAuthorizeView Roles="@($"{Roles.Admin}")">
                 <Authorized>
-                    <button type="button" class="btn btn-sm btn-primary" @onclick="Save">@(userConfig.GetText("save"))</button>
+                    <button type="button" class="btn btn-sm btn-primary" disabled="@workInProgress" @onclick="Save">
+                        @if (workInProgress)
+                        {
+                            <Loading CssClass="me-1" />
+                        }
+                        @(userConfig.GetText("save"))
+                    </button>
                 </Authorized>
                 <NotAuthorized>
                     <button type="button" class="btn btn-sm btn-primary" disabled>@(userConfig.GetText("save"))</button>
@@ -182,6 +188,7 @@
     private Dictionary<int, string> ProtocolNamesById = [];
     private IpProtocolCatalog? ProtocolCatalog;
     private bool ProtocolsRequested = false;
+    private bool workInProgress = false;
 
     private const char kProtocolSeparator = '/';
 
@@ -269,7 +276,29 @@
         Close();
     }
 
+    /// <summary>
+    /// Saves at most once at a time: a second click while saving, e.g. a double click, does nothing. Otherwise both
+    /// clicks would store the same change twice.
+    /// </summary>
     private async Task Save()
+    {
+        if (workInProgress)
+        {
+            return;
+        }
+
+        workInProgress = true;
+        try
+        {
+            await SaveCriterion();
+        }
+        finally
+        {
+            workInProgress = false;
+        }
+    }
+
+    private async Task SaveCriterion()
     {
         try
         {

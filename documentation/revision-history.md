@@ -14,6 +14,7 @@
   - editing a criterion stores the new version, moves all policy links to it and removes the old version in one transaction; before, only enabled policies were moved and a failure could leave a half-done edit
   - deleting a criterion also removes it from its policies; the confirmation names these policies. Deleted criteria are no longer checked, also when they are still linked from before
   - a criterion can be added to a policy only once (`compliance.policy_criterion` gets a unique index on active links); the check evaluates a criterion linked twice only once, and violations stored twice are removed down to one on the next check
+  - the criterion and policy editors save only once at a time; a double click on Save created several active versions of a criterion
   - upgrade: links to deleted criteria and duplicate links are marked as removed
 
 ## 10.3.3 - 23.12.2026

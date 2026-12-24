@@ -487,6 +487,39 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task Save_SecondClickWhileSaving_StoresOnlyOnce()
+        {
+            await using BunitContext context = CreateContext(out EditFixCriterionTestApiConn apiConn);
+            TaskCompletionSource releaseReplace = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            apiConn.ReplaceGate = releaseReplace.Task;
+            ComplianceCriterion criterion = new()
+            {
+                Id = 8,
+                Name = "Existing CIDR criterion",
+                CriterionType = nameof(CriterionType.MinimumCIDRLength),
+                Content = "24"
+            };
+            EditFixCriterion editFixCriterion = RenderComponent(context, criterion, addMode: false).FindComponent<EditFixCriterion>().Instance;
+            SetPrivateField(editFixCriterion, "ActContent", "26");
+
+            Task firstSave = (Task)GetPrivateMethod("Save").Invoke(editFixCriterion, null)!;
+            bool lockedWhileSaving = (bool)GetPrivateField(editFixCriterion, "workInProgress")!;
+            Task secondSave = (Task)GetPrivateMethod("Save").Invoke(editFixCriterion, null)!;
+            await secondSave;
+            int callsBeforeRelease = apiConn.ReplaceCriterionCalls;
+            releaseReplace.SetResult();
+            await firstSave;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(lockedWhileSaving, Is.True);
+                Assert.That(callsBeforeRelease, Is.EqualTo(1));
+                Assert.That(apiConn.ReplaceCriterionCalls, Is.EqualTo(1));
+                Assert.That(GetPrivateField(editFixCriterion, "workInProgress"), Is.False);
+            });
+        }
+
         private static Type GetPrivateNestedType(string name)
         {
             return typeof(EditFixCriterion).GetNestedType(name, BindingFlags.NonPublic) ??
@@ -541,6 +574,7 @@ namespace FWO.Test
         public int? LastReplacedCriterionId { get; private set; }
         public string? LastReplacementComment { get; private set; }
         public List<int> LastPolicyLinkIds { get; private set; } = [];
+        public Task? ReplaceGate { get; set; }
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
         {
@@ -554,7 +588,10 @@ namespace FWO.Test
                 LastReplacementComment = GetVariable(variables, "comment")?.ToString();
                 IEnumerable<object> policyLinks = GetVariable(variables, "policyLinks") as IEnumerable<object> ?? [];
                 LastPolicyLinkIds = [.. policyLinks.Select(link => (int)GetVariable(link, "policy_id")!)];
-                return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper { ReturnIds = [new ReturnId { InsertedId = 99 }] });
+                ReturnIdWrapper replaced = new() { ReturnIds = [new ReturnId { InsertedId = 99 }] };
+                return ReplaceGate == null
+                    ? Task.FromResult((QueryResponseType)(object)replaced)
+                    : ReplaceGate.ContinueWith(_ => (QueryResponseType)(object)replaced, TaskScheduler.Default);
             }
 
             if (responseType == typeof(ReturnIdWrapper) && query == ComplianceQueries.addCriterion)

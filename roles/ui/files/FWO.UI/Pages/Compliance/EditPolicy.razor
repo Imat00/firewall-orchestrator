@@ -57,7 +57,13 @@
         <div class="btn-group">
             <ExecutionModeAuthorizeView Roles="@($"{Roles.Admin}")">
                 <Authorized>
-                    <button type="button" class="btn btn-sm btn-primary" @onclick="Save">@(userConfig.GetText("save"))</button>
+                    <button type="button" class="btn btn-sm btn-primary" disabled="@workInProgress" @onclick="Save">
+                        @if (workInProgress)
+                        {
+                            <Loading CssClass="me-1" />
+                        }
+                        @(userConfig.GetText("save"))
+                    </button>
                 </Authorized>
                 <NotAuthorized>
                     <button type="button" class="btn btn-sm btn-primary" disabled>@(userConfig.GetText("save"))</button>
@@ -102,6 +108,7 @@
     private readonly List<ComplianceCriterion> addedCriteria = [];
     private readonly List<ComplianceCriterion> removedCriteria = [];
     ComplianceCriterion SelectedCrit = new();
+    private bool workInProgress = false;
 
 
     protected async override Task OnInitializedAsync()
@@ -155,7 +162,29 @@
         Close();
     }
 
+    /// <summary>
+    /// Saves at most once at a time: a second click while saving, e.g. a double click, does nothing. Otherwise both
+    /// clicks would store the same change twice.
+    /// </summary>
     private async Task Save()
+    {
+        if (workInProgress)
+        {
+            return;
+        }
+
+        workInProgress = true;
+        try
+        {
+            await SavePolicy();
+        }
+        finally
+        {
+            workInProgress = false;
+        }
+    }
+
+    private async Task SavePolicy()
     {
         addedCriteria.Clear();
         removedCriteria.Clear();
